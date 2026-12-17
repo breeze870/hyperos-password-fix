@@ -67,7 +67,7 @@ jobs:
         run: |
           tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
           "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/$APK_NAME" | tee "$RUNNER_TEMP/verified.txt"
-          grep -Fxq 'Signer #1 certificate SHA-256 digest: 6728acc241ac29d0cb0047dee61977684d8354b45c0c5d9ea0348a7ad520e4df' "$RUNNER_TEMP/verified.txt"
+          grep -Fxq 'V3.0 Signer: certificate SHA-256 digest: 6728acc241ac29d0cb0047dee61977684d8354b45c0c5d9ea0348a7ad520e4df' "$RUNNER_TEMP/verified.txt"
           "$tools/zipalign" -c 4 "$RUNNER_TEMP/$APK_NAME"
 
       - name: Save signed preview and SHA-256
