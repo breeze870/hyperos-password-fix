@@ -35,6 +35,6 @@ adb install -r build/hyperos-password-fix.apk
 
 ## 通过 GitHub Actions 发布
 
-发布相关文件推送到 `main` 后，Actions 自动选择正式版本号、签名、验证 APK 并在 Android 35 模拟器执行普通安装。验证通过才创建新的 Git 标签与 GitHub Release；已有标签和附件不会被覆盖。仓库声明版本未高于已有正式版本时，自动使用最新正式版本的下一个补丁号。在 Actions 里也可手动重跑；已为同一提交发布时不重复发版。
+发布相关文件推送到 `main` 后，Actions 自动选择正式版本号、签名、验证 APK 并在 Android 35 模拟器执行普通安装。验证通过才创建新的 Git 标签与 GitHub Release；已有标签和附件不会被覆盖。下载文件名为 `MicroKey-X.Y.Z.apk`，Release 上显示中文应用名称并附 SHA-256 校验文件。仓库声明版本未高于已有正式版本时，自动使用最新正式版本的下一个补丁号。在 Actions 里也可手动重跑；已为同一提交发布时不重复发版。
 
 继续使用仓库的 `ANDROID_RELEASE_KEYSTORE_BASE64`、`ANDROID_RELEASE_KEYSTORE_PASSWORD` 和原密钥别名 `hyperos-password-fix`。请保管好同一份签名密钥，后续版本保持覆盖升级兼容。

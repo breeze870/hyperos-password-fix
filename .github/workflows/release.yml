@@ -51,7 +51,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.name }}
-        run: echo "APK_NAME=微秘钥-$VERSION.apk" >> "$GITHUB_ENV"
+        run: echo "APK_NAME=MicroKey-$VERSION.apk" >> "$GITHUB_ENV"
 
       - name: Prepare Android SDK
         if: steps.version.outputs.skip != 'true'
@@ -218,6 +218,6 @@ jobs:
           # A GitHub ref create is atomic: a concurrent or earlier release cannot be overwritten.
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
           gh release create "$TAG" --verify-tag --title "微秘钥 $VERSION" --generate-notes \
-            "$RUNNER_TEMP/$APK_NAME" "$RUNNER_TEMP/$APK_NAME.sha256"
+            "$RUNNER_TEMP/$APK_NAME#微秘钥-$VERSION.apk" "$RUNNER_TEMP/$APK_NAME.sha256#微秘钥-$VERSION.apk.sha256"
           gh release view "$TAG" --json url,isDraft,isPrerelease,assets | tee "$RUNNER_TEMP/published-release.json"
           jq -e '.isDraft == false and .isPrerelease == false and (.assets | length == 2)' "$RUNNER_TEMP/published-release.json" > /dev/null
