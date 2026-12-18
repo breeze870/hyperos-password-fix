@@ -55,7 +55,7 @@ jobs:
           checksum_name="$APK_NAME.sha256"
           existing="$(gh api "$repo/releases/$RELEASE_ID/assets" --jq '.[] | select(.name == "MicroKey-1.2.0.apk.sha256") | .digest')"
           if [[ -z "$existing" ]]; then
-            gh release upload "$TAG" "$checksum#微秘钥-1.2.0.apk.sha256"
+            gh release upload --repo "$GITHUB_REPOSITORY" "$TAG" "$checksum#微秘钥-1.2.0.apk.sha256"
           else
             test "$existing" = "$expected"
           fi
