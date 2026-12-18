@@ -1,0 +1,197 @@
+name: 微秘钥稳定版安装预验收
+
+on:
+  push:
+    branches: [micro-key-stable-review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: micro-key-stable-review
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/micro-key-stable-review'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Resolve the stable version
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git ls-remote --tags origin > "$RUNNER_TEMP/tags.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/releases.txt"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' > "$RUNNER_TEMP/published.txt"
+          python3 .github/scripts/stable_version.py AndroidManifest.xml "$RUNNER_TEMP/tags.txt" "$RUNNER_TEMP/releases.txt" "$RUNNER_TEMP/published.txt" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set artifact filename
+        if: steps.version.outputs.skip != 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: echo "APK_NAME=微秘钥-$VERSION.apk" >> "$GITHUB_ENV"
+
+      - name: Prepare Android SDK
+        if: steps.version.outputs.skip != 'true'
+        shell: bash
+        run: |
+          sdk_root="${ANDROID_HOME:?Android SDK is missing}"
+          echo "JAVA_HOME=${JAVA_HOME_17_X64:?JDK 17 is missing}" >> "$GITHUB_ENV"
+          if [[ ! -f "$sdk_root/platforms/android-36.1/android.jar" ||
+                ! -f "$sdk_root/build-tools/37.0.0/lib/d8.jar" ||
+                ! -x "$sdk_root/build-tools/37.0.0/aapt2" ||
+                ! -x "$sdk_root/build-tools/37.0.0/zipalign" ||
+                ! -x "$sdk_root/build-tools/37.0.0/apksigner" ]]; then
+            tool="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+            test -n "$tool"
+            "$tool" --sdk_root="$sdk_root" 'platforms;android-36.1' 'build-tools;37.0.0'
+          fi
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+
+      - name: Build signed APK
+        if: steps.version.outputs.skip != 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          PENGPAI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          PENGPAI_SIGNING_ALIAS: hyperos-password-fix
+          PENGPAI_VERSION_NAME: ${{ steps.version.outputs.name }}
+          PENGPAI_VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$PENGPAI_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Configure the Android release signing secrets before publishing."
+            exit 1
+          fi
+          umask 077
+          key="$(mktemp "$RUNNER_TEMP/release-key.XXXXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset KEYSTORE_BASE64
+          PENGPAI_SIGNING_KEY="$key" ./build.sh "$RUNNER_TEMP/$APK_NAME"
+          cd "$RUNNER_TEMP"
+          sha256sum "$APK_NAME" > "$APK_NAME.sha256"
+
+      - name: Verify the original publisher's signature and alignment
+        if: steps.version.outputs.skip != 'true'
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          tools="$ANDROID_SDK_ROOT/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/$APK_NAME" | tee "$RUNNER_TEMP/verified.txt"
+          grep -Fxq 'V3.0 Signer: certificate SHA-256 digest: 6728acc241ac29d0cb0047dee61977684d8354b45c0c5d9ea0348a7ad520e4df' "$RUNNER_TEMP/verified.txt"
+          "$tools/zipalign" -c 4 "$RUNNER_TEMP/$APK_NAME"
+          "$tools/aapt2" dump badging "$RUNNER_TEMP/$APK_NAME" | tee "$RUNNER_TEMP/apk-badging.txt"
+          grep -Fq "name='app.hyperos.passwordfix' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-badging.txt"
+          if grep -Fq 'testOnly' "$RUNNER_TEMP/apk-badging.txt"; then
+            echo "::error::Do not publish a testOnly APK"
+            exit 1
+          fi
+
+      - name: Android 35 emulator smoke test
+        if: steps.version.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/micro-key-smoke"
+          sudo chmod a+rw /dev/kvm
+          cmdline="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
+          if [[ ! -x "$cmdline/sdkmanager" ]]; then
+            tool="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+            test -n "$tool"
+            cmdline="$(dirname "$tool")"
+          fi
+          "$cmdline/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          "$cmdline/avdmanager" create avd -n review -k 'system-images;android-35;google_apis;x86_64' --force <<< no
+          "$ANDROID_SDK_ROOT/emulator/emulator" -avd review -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/micro-key-smoke/emulator.log" 2>&1 &
+          emu=$!
+          trap 'kill "$emu" 2>/dev/null || true' EXIT
+          adb=("$ANDROID_SDK_ROOT/platform-tools/adb" -s emulator-5554)
+          timeout 180 "${adb[@]}" wait-for-device
+          for _ in $(seq 1 120); do
+            [[ $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') == 1 ]] && break
+            sleep 2
+          done
+          test $("${adb[@]}" shell getprop sys.boot_completed | tr -d '\r') = 1
+          "${adb[@]}" shell input keyevent 82
+          "${adb[@]}" shell wm size 432x918
+          "${adb[@]}" shell wm density 160
+          "${adb[@]}" shell cmd uimode night no
+          "${adb[@]}" shell settings put global window_animation_scale 0
+          "${adb[@]}" shell settings put global transition_animation_scale 0
+          "${adb[@]}" shell settings put global animator_duration_scale 0
+          "${adb[@]}" install "$RUNNER_TEMP/$APK_NAME"
+          snapshot() {
+            for key in autofill_service credential_service_primary credential_service; do
+              "${adb[@]}" shell settings get secure "$key"
+            done
+          }
+          dump() {
+            "${adb[@]}" shell uiautomator dump /sdcard/micro-key.xml >/dev/null
+            "${adb[@]}" exec-out cat /sdcard/micro-key.xml > "$RUNNER_TEMP/micro-key-smoke/$1.xml"
+            "${adb[@]}" exec-out screencap -p > "$RUNNER_TEMP/micro-key-smoke/$1.png"
+          }
+          snapshot > "$RUNNER_TEMP/micro-key-before"
+          "${adb[@]}" shell am start -W -n app.hyperos.passwordfix/.MainActivity
+          dump home-day
+          grep -Fq '首选服务' "$RUNNER_TEMP/micro-key-smoke/home-day.xml"
+          grep -Fq '自动填充' "$RUNNER_TEMP/micro-key-smoke/home-day.xml"
+          grep -Fq '通行密钥' "$RUNNER_TEMP/micro-key-smoke/home-day.xml"
+          ! grep -Fq 'Shizuku 服务' "$RUNNER_TEMP/micro-key-smoke/home-day.xml"
+          # Tap the Settings affordance at its accessibility bounds, not a fixed coordinate.
+          python3 - "$RUNNER_TEMP/micro-key-smoke/home-day.xml" > "$RUNNER_TEMP/micro-key-xy" <<'PY'
+          import re, sys, xml.etree.ElementTree as X
+          root = X.parse(sys.argv[1])
+          node, = [v for v in root.iter('node') if v.get('content-desc') == '权限设置']
+          x1,y1,x2,y2 = map(int,re.findall(r'[0-9]+',node.get('bounds')))
+          print((x1+x2)//2,(y1+y2)//2)
+          PY
+          read -r x y < "$RUNNER_TEMP/micro-key-xy"
+          "${adb[@]}" shell input tap "$x" "$y"
+          dump permissions-day
+          grep -Fq 'Shizuku 服务' "$RUNNER_TEMP/micro-key-smoke/permissions-day.xml"
+          grep -Fq '未运行' "$RUNNER_TEMP/micro-key-smoke/permissions-day.xml"
+          grep -Fq '未授权 · 只读' "$RUNNER_TEMP/micro-key-smoke/permissions-day.xml"
+          "${adb[@]}" shell input keyevent 4
+          dump home-back
+          grep -Fq '首选服务' "$RUNNER_TEMP/micro-key-smoke/home-back.xml"
+          "${adb[@]}" shell cmd uimode night yes
+          "${adb[@]}" shell am force-stop app.hyperos.passwordfix
+          "${adb[@]}" shell am start -W -n app.hyperos.passwordfix/.MainActivity
+          dump home-night
+          grep -Fq '首选服务' "$RUNNER_TEMP/micro-key-smoke/home-night.xml"
+          snapshot > "$RUNNER_TEMP/micro-key-after"
+          diff -u "$RUNNER_TEMP/micro-key-before" "$RUNNER_TEMP/micro-key-after"
+          echo 'PASS: release APK installed without -t; homepage, permissions, back and night verified; credential settings unchanged.'
+
+      - name: Save emulator screenshots and logs
+        if: always() && steps.version.outputs.skip == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: micro-key-emulator-evidence
+          path: ${{ runner.temp }}/micro-key-smoke/
+          if-no-files-found: ignore
+
+      - name: Save verified release APK and checksum
+        if: steps.version.outputs.skip != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: micro-key-${{ steps.version.outputs.name }}-stable
+          path: |
+            ${{ runner.temp }}/${{ env.APK_NAME }}
+            ${{ runner.temp }}/${{ env.APK_NAME }}.sha256
+          if-no-files-found: error
+
