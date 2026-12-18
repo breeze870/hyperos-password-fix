@@ -1,0 +1,66 @@
+name: Normalize 微秘钥 v1.2.0 release metadata
+
+on:
+  push:
+    branches: [micro-key-asset-metadata]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: micro-key-v120-metadata
+  cancel-in-progress: false
+
+jobs:
+  normalize-release-name:
+    if: github.ref == 'refs/heads/micro-key-asset-metadata' && github.repository == 'breeze870/hyperos-password-fix'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v1.2.0
+      EXPECTED_COMMIT: 9b7113435b62f9321948b9f9d6bca684d7948bec
+      RELEASE_ID: '488136552'
+      APK_ID: '901857769'
+      LEGACY_SUM_ID: '901857766'
+      APK_DIGEST: 87f27f583ed8143fe3166e076b0e69aa920ab95a192a6ec6262ba4c88d080527
+      APK_NAME: MicroKey-1.2.0.apk
+    steps:
+      - name: Rename matching signed APK without touching its bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          tag_sha="$(gh api "$repo/git/ref/tags/$TAG" --jq .object.sha)"
+          test "$tag_sha" = "$EXPECTED_COMMIT"
+          gh api "$repo/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
+          jq -e --arg id "$RELEASE_ID" '
+            .id == ($id|tonumber) and .draft == false and .prerelease == false
+          ' "$RUNNER_TEMP/release.json" > /dev/null
+          endpoint="$repo/releases/assets/$APK_ID"
+          gh api "$endpoint" > "$RUNNER_TEMP/before.json"
+          jq -e --arg digest "sha256:$APK_DIGEST" --arg new "$APK_NAME" --arg id "$APK_ID" '
+            .id == ($id|tonumber) and .digest == $digest and .size == 881844 and
+            (.name == "-1.2.0.apk" or .name == $new) and .state == "uploaded"
+          ' "$RUNNER_TEMP/before.json" > /dev/null
+          gh api --method PATCH "$endpoint" -f "name=$APK_NAME" -f 'label=微秘钥-1.2.0.apk' > "$RUNNER_TEMP/after.json"
+          jq -e --arg name "$APK_NAME" --arg digest "sha256:$APK_DIGEST" --arg id "$APK_ID" '
+            .id == ($id|tonumber) and .digest == $digest and .name == $name and .size == 881844 and
+            .label == "微秘钥-1.2.0.apk"
+          ' "$RUNNER_TEMP/after.json" > /dev/null
+
+          checksum="$RUNNER_TEMP/$APK_NAME.sha256"
+          printf '%s  %s\n' "$APK_DIGEST" "$APK_NAME" > "$checksum"
+          expected="sha256:$(sha256sum "$checksum" | cut -d ' ' -f 1)"
+          checksum_name="$APK_NAME.sha256"
+          existing="$(gh api "$repo/releases/$RELEASE_ID/assets" --jq '.[] | select(.name == "MicroKey-1.2.0.apk.sha256") | .digest')"
+          if [[ -z "$existing" ]]; then
+            gh release upload "$TAG" "$checksum#微秘钥-1.2.0.apk.sha256"
+          else
+            test "$existing" = "$expected"
+          fi
+          gh api "$repo/releases/$RELEASE_ID/assets" > "$RUNNER_TEMP/assets.json"
+          jq -e --arg name "$checksum_name" --arg sum "$expected" --arg id "$LEGACY_SUM_ID" '
+            any(.[]; .name == $name and .digest == $sum) and any(.[]; .id == ($id|tonumber))
+          ' "$RUNNER_TEMP/assets.json" > /dev/null
+          jq -r '.[].browser_download_url' "$RUNNER_TEMP/assets.json"
