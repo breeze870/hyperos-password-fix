@@ -163,12 +163,20 @@ jobs:
           print((x1+x2)//2,(y1+y2)//2)
           PY
           read -r x y < "$RUNNER_TEMP/micro-key-xy"
-          # Stretch this one transition to capture a real intermediate emulator frame.
-          "${adb[@]}" shell settings put global animator_duration_scale 5
+          # Capture several real SurfaceFlinger frames while duration is temporarily scaled.
+          "${adb[@]}" shell settings put global animator_duration_scale 9
+          sleep 1
+          "${adb[@]}" shell screenrecord --time-limit 6 /sdcard/micro-key-push.mp4 > "$RUNNER_TEMP/micro-key-smoke/screenrecord.log" 2>&1 &
+          record=$!
+          sleep 1
           "${adb[@]}" shell input tap "$x" "$y"
-          sleep .34
-          "${adb[@]}" exec-out screencap -p > "$RUNNER_TEMP/micro-key-smoke/push-in-progress.png"
-          sleep 1.1
+          for i in $(seq -w 1 9); do
+            "${adb[@]}" exec-out screencap -p > "$RUNNER_TEMP/micro-key-smoke/push-$i.png"
+            sleep .12
+          done
+          sleep 1
+          wait "$record" || true
+          "${adb[@]}" pull /sdcard/micro-key-push.mp4 "$RUNNER_TEMP/micro-key-smoke/push.mp4" || true
           "${adb[@]}" shell settings put global animator_duration_scale 1
           dump permissions-day
           grep -Fq 'Shizuku 服务' "$RUNNER_TEMP/micro-key-smoke/permissions-day.xml"
