@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.hyperos.passwordfix"
-    android:versionCode="10020000"
-    android:versionName="1.2.0">
+    android:versionCode="10020001"
+    android:versionName="1.2.1">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <queries>
@@ -25,7 +25,7 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

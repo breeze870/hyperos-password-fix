@@ -1,5 +1,6 @@
 package app.hyperos.passwordfix;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -12,6 +13,7 @@ import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -22,8 +24,10 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.accessibility.AccessibilityManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -42,7 +46,8 @@ import app.hyperos.passwordfix.ProviderSettings.Snapshot;
 
 public final class MainActivity extends Activity {
     private static final int CARD_RADIUS = 5;
-    private static final int CARD_PADDING = 12;
+    private static final int CARD_PADDING = 20;
+    private static final int PAGE_PUSH_MS = 220;
     private static final int CONTROL_RADIUS = 4;
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
@@ -57,10 +62,11 @@ public final class MainActivity extends Activity {
     private TextView permissionBadge;
     private TextView serviceState;
     private LinearLayout homePage, settingsPage;
-    private ScrollView navigationScroll;
-    private Button settingsNav, backNav;
+    private FrameLayout pageHost, homeLayer, settingsLayer;
+    private ScrollView homeScroll, settingsScroll;
     private boolean showingSettings, stackedChoices;
-    private int homeScrollPosition;
+    private int pageGeneration;
+    private int restoredHomePosition = -1;
     private LinearLayout summaryCard;
     private TextView feedback;
     private final Runnable hideFeedback = () -> feedback.setVisibility(View.GONE);
@@ -112,8 +118,14 @@ public final class MainActivity extends Activity {
         gold = dark ? 0xfff3cb83 : 0xfff1cf87;
         ripple = dark ? 0x33e4b7db : 0x226c4d70;
         createScreen(dark);
-        if (savedInstanceState != null && savedInstanceState.getBoolean("settings_page")) {
-            showPage(true);
+        if (savedInstanceState != null) {
+            if (savedInstanceState.getBoolean("settings_page")) {
+                restoredHomePosition = savedInstanceState.getInt("home_scroll");
+                showPage(true, false);
+                settingsScroll.post(() -> settingsScroll.scrollTo(0, savedInstanceState.getInt("settings_scroll")));
+            } else {
+                homeScroll.post(() -> homeScroll.scrollTo(0, savedInstanceState.getInt("home_scroll")));
+            }
         }
         shizuku.start();
     }
@@ -122,11 +134,13 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putBoolean("settings_page", showingSettings);
+        state.putInt("home_scroll", restoredHomePosition >= 0 ? restoredHomePosition : homeScroll.getScrollY());
+        state.putInt("settings_scroll", settingsScroll.getScrollY());
     }
 
     @Override
     public void onBackPressed() {
-        if (showingSettings) showPage(false);
+        if (showingSettings) showPage(false, true);
         else super.onBackPressed();
     }
 
@@ -152,69 +166,40 @@ public final class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(dark ? 0xff171a3c : 0xff1677b4);
-        ImageView backdrop = new ImageView(this);
-        backdrop.setImageResource(dark ? R.drawable.mine_night : R.drawable.mine_day);
-        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setContentDescription(getString(R.string.app_name));
-        backdrop.setAccessibilityHeading(true);
-        root.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        pageHost = new FrameLayout(this);
+        pageHost.setClipChildren(true);
+        root.addView(pageHost, new FrameLayout.LayoutParams(-1, -1));
 
-        ScrollView scroll = navigationScroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
-        root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return insets;
-        });
-
-        LinearLayout screen = vertical();
         var bounds = getWindowManager().getCurrentWindowMetrics().getBounds();
         int width = bounds.width();
         int horizontal = dp(12) + Math.max(0, (width - dp(676)) / 2);
         boolean shortWindow = bounds.height() < dp(600) || width > bounds.height();
-        screen.setPadding(horizontal, dp(5), horizontal, dp(shortWindow ? 28 : 138));
-        stackedChoices = (width - 2 * horizontal) < dp(320)
+        stackedChoices = (width - 2 * horizontal) < dp(340)
                 || getResources().getConfiguration().fontScale >= 1.30f;
-        scroll.addView(screen, new FrameLayout.LayoutParams(-1, -2));
-
-        FrameLayout header = new FrameLayout(this);
-        int heroHeight = shortWindow ? 144 : Math.min(283, Math.round(bounds.height()
+        int heroHeight = shortWindow ? 144 : Math.min(284, Math.round(bounds.height()
                 / getResources().getDisplayMetrics().density * .345f));
-        screen.addView(header, new LinearLayout.LayoutParams(-1, dp(heroHeight)));
-        if (shortWindow) {
-            TextView title = label(getString(R.string.app_name), 25, text, true);
-            title.setAccessibilityHeading(true);
-            title.setGravity(Gravity.CENTER);
-            title.setTextColor(dark ? 0xffffedc1 : 0xff51260c);
-            title.setBackground(pixel(dark ? 0xff703b26 : 0xffffbd69, gold, shadow, 8, 5));
-            title.setPadding(dp(18), dp(4), dp(18), dp(10));
-            FrameLayout.LayoutParams titlePosition = new FrameLayout.LayoutParams(-2, -2,
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            titlePosition.topMargin = dp(shortWindow ? 52 : 63);
-            header.addView(title, titlePosition);
-        }
+        LinearLayout homeScreen = screenColumn(horizontal, shortWindow);
+        LinearLayout settingsScreen = screenColumn(horizontal, shortWindow);
+        homeLayer = addPage(homeScreen, dark, false, "首选服务");
+        settingsLayer = addPage(settingsScreen, dark, true, "权限设置");
+        settingsLayer.setVisibility(View.GONE);
+        pageHost.setOnApplyWindowInsetsListener((view, insets) -> {
+            var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            homeScroll.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            settingsScroll.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
 
-        settingsNav = actionButton("⚙", true);
-        settingsNav.setContentDescription("权限设置");
-        settingsNav.setOnClickListener(v -> showPage(true));
-        header.addView(settingsNav, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END));
-        backNav = actionButton("←", true);
-        backNav.setContentDescription("返回首选服务");
-        backNav.setOnClickListener(v -> showPage(false));
-        backNav.setVisibility(View.GONE);
-        header.addView(backNav, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.START));
-
+        addHeader(homeScreen, dark, false, shortWindow, heroHeight);
+        addHeader(settingsScreen, dark, true, shortWindow, 108);
         homePage = panel();
         settingsPage = panel();
-        settingsPage.setVisibility(View.GONE);
-        add(screen, homePage, 0);
-        add(screen, settingsPage, 0);
+        add(homeScreen, homePage, 0);
+        add(settingsScreen, settingsPage, 0);
 
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView homeTitle = label("首选服务", 20, text, true);
+        TextView homeTitle = label("首选服务", 23, text, true);
         homeTitle.setAccessibilityHeading(true);
         homeHeader.addView(homeTitle, new LinearLayout.LayoutParams(0, -2, 1));
         refresh = actionButton("刷新", true);
@@ -234,7 +219,7 @@ public final class MainActivity extends Activity {
         status = label("", 13, muted, false);
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(homePage, status, 9);
+        add(homePage, status, 8);
         buildSettingsPage();
 
         addFeedbackOverlay(root);
@@ -245,31 +230,144 @@ public final class MainActivity extends Activity {
         renderPermissions();
     }
 
-    private void showPage(boolean settingsVisible) {
+    private LinearLayout screenColumn(int horizontal, boolean shortWindow) {
+        LinearLayout screen = vertical();
+        screen.setPadding(horizontal, dp(4), horizontal, dp(shortWindow ? 24 : 120));
+        return screen;
+    }
+
+    private FrameLayout addPage(LinearLayout content, boolean dark, boolean isSettings, String paneTitle) {
+        FrameLayout layer = new FrameLayout(this);
+        ImageView backdrop = new ImageView(this);
+        backdrop.setImageResource(isSettings
+                ? (dark ? R.drawable.mine_settings_night : R.drawable.mine_settings_day)
+                : (dark ? R.drawable.mine_night : R.drawable.mine_day));
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (isSettings) {
+            backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        } else {
+            backdrop.setContentDescription(getString(R.string.app_name));
+            backdrop.setAccessibilityHeading(true);
+        }
+        layer.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        layer.setAccessibilityPaneTitle(paneTitle);
+        scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
+        layer.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        pageHost.addView(layer, new FrameLayout.LayoutParams(-1, -1));
+        if (isSettings) settingsScroll = scroll;
+        else homeScroll = scroll;
+        return layer;
+    }
+
+    private void addHeader(LinearLayout screen, boolean dark, boolean isSettings,
+                            boolean shortWindow, int heroHeight) {
+        FrameLayout header = new FrameLayout(this);
+        screen.addView(header, new LinearLayout.LayoutParams(-1, dp(heroHeight)));
+        if (isSettings) {
+            ImageView sign = new ImageView(this);
+            sign.setImageResource(dark ? R.drawable.settings_title_night : R.drawable.settings_title_day);
+            sign.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            sign.setContentDescription("设置");
+            sign.setAccessibilityHeading(true);
+            int available = Math.round(getWindowManager().getCurrentWindowMetrics().getBounds().width()
+                    / getResources().getDisplayMetrics().density);
+            int width = Math.min(184, Math.max(98, available - 156));
+            FrameLayout.LayoutParams titlePosition = new FrameLayout.LayoutParams(dp(width), dp(94),
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            header.addView(sign, titlePosition);
+        } else if (shortWindow) {
+            TextView title = label(getString(R.string.app_name), 24, text, true);
+            title.setAccessibilityHeading(true);
+            title.setGravity(Gravity.CENTER);
+            title.setTextColor(dark ? 0xffffedc1 : 0xff51260c);
+            title.setBackground(pixel(dark ? 0xff703b26 : 0xffffbd69, gold, shadow, 8, 4));
+            title.setPadding(dp(20), dp(4), dp(20), dp(8));
+            FrameLayout.LayoutParams titlePosition = new FrameLayout.LayoutParams(-2, -2,
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            titlePosition.topMargin = dp(52);
+            header.addView(title, titlePosition);
+        }
+
+        ImageButton nav = new ImageButton(this);
+        int sprite = isSettings ? (dark ? R.drawable.nav_back_night : R.drawable.nav_back_day)
+                : (dark ? R.drawable.nav_gear_night : R.drawable.nav_gear_day);
+        nav.setImageResource(sprite);
+        nav.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        nav.setPadding(0, 0, 0, 0);
+        nav.setMinimumWidth(dp(48));
+        nav.setMinimumHeight(dp(48));
+        nav.setContentDescription(isSettings ? "返回首选服务" : "权限设置");
+        nav.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), null,
+                new ColorDrawable(0xffffffff)));
+        nav.setOnClickListener(v -> showPage(!isSettings, true));
+        header.addView(nav, new FrameLayout.LayoutParams(dp(52), dp(52),
+                Gravity.TOP | (isSettings ? Gravity.START : Gravity.END)));
+    }
+
+    /** Both pages share one activity and one Shizuku client. A push changes only the visible view. */
+    private void showPage(boolean settingsVisible, boolean animate) {
         if (settingsVisible == showingSettings) return;
-        if (settingsVisible) homeScrollPosition = navigationScroll.getScrollY();
+        final int sequence = ++pageGeneration;
         showingSettings = settingsVisible;
-        homePage.setVisibility(settingsVisible ? View.GONE : View.VISIBLE);
-        settingsPage.setVisibility(settingsVisible ? View.VISIBLE : View.GONE);
-        settingsNav.setVisibility(settingsVisible ? View.GONE : View.VISIBLE);
-        backNav.setVisibility(settingsVisible ? View.VISIBLE : View.GONE);
-        getWindow().getDecorView().setAccessibilityPaneTitle(settingsVisible ? "权限设置" : "首选服务");
-        navigationScroll.post(() -> navigationScroll.scrollTo(0, showingSettings ? 0 : homeScrollPosition));
+
+        FrameLayout from = settingsVisible ? homeLayer : settingsLayer;
+        FrameLayout to = settingsVisible ? settingsLayer : homeLayer;
+        from.animate().cancel();
+        to.animate().cancel();
+        from.setTranslationX(0);
+        to.setTranslationX(0);
+        from.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        to.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        to.setVisibility(View.VISIBLE);
+        // Home retains its independent scroll position and provider state when settings is opened.
+        to.bringToFront();
+        if (settingsVisible && animate) settingsScroll.scrollTo(0, 0);
+        if (!settingsVisible && restoredHomePosition >= 0) {
+            final int y = restoredHomePosition;
+            restoredHomePosition = -1;
+            homeScroll.post(() -> homeScroll.scrollTo(0, y));
+        }
+
+        int available = pageHost.getWidth();
+        if (!animate || available <= 0 || !ValueAnimator.areAnimatorsEnabled()) {
+            from.setVisibility(View.GONE);
+            return;
+        }
+        float offset = settingsVisible ? available : -available;
+        to.setTranslationX(offset);
+        var ease = new AccelerateDecelerateInterpolator();
+        from.animate().translationX(-offset).setDuration(PAGE_PUSH_MS).setInterpolator(ease).start();
+        to.animate().translationX(0).setDuration(PAGE_PUSH_MS).setInterpolator(ease).withEndAction(() -> {
+            if (sequence != pageGeneration || isDestroyed()) return;
+            from.setVisibility(View.GONE);
+            from.setTranslationX(0);
+        }).start();
     }
 
     private void line(LinearLayout parent, int top) {
         View rule = new View(this);
         rule.setBackgroundColor(divider);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(2));
         params.topMargin = dp(top);
         parent.addView(rule, params);
     }
 
     private void buildSettingsPage() {
-        TextView heading = label("权限设置", 20, text, true);
+        LinearLayout headingRow = new LinearLayout(this);
+        headingRow.setGravity(Gravity.CENTER_VERTICAL);
+        headingRow.addView(settingsHeadingRule(), new LinearLayout.LayoutParams(0, dp(2), 1));
+        TextView heading = label("权限设置", 23, text, true);
         heading.setAccessibilityHeading(true);
         heading.setGravity(Gravity.CENTER);
-        add(settingsPage, heading, 8);
+        LinearLayout.LayoutParams location = new LinearLayout.LayoutParams(-2, -2);
+        location.setMarginStart(dp(12));
+        location.setMarginEnd(dp(12));
+        headingRow.addView(heading, location);
+        headingRow.addView(settingsHeadingRule(), new LinearLayout.LayoutParams(0, dp(2), 1));
+        add(settingsPage, headingRow, 4);
         line(settingsPage, 8);
         LinearLayout service = new LinearLayout(this);
         service.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -309,6 +407,13 @@ public final class MainActivity extends Activity {
 
         add(settingsPage, label("切换说明", 16, text, true), 10);
         add(settingsPage, label("切换仅影响首选服务。应用不读取密码内容；已有密码和通行密钥仍保存在原管理器。", 13, muted, false), 5);
+    }
+
+    private View settingsHeadingRule() {
+        View rule = new View(this);
+        rule.setBackgroundColor(divider);
+        rule.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return rule;
     }
 
     private Button actionButton(String text, boolean primary) {
@@ -351,8 +456,8 @@ public final class MainActivity extends Activity {
 
     private LinearLayout panel() {
         LinearLayout panel = vertical();
-        panel.setBackground(pixel(rowSurface, divider, shadow, CARD_RADIUS, 2));
-        panel.setPadding(dp(CARD_PADDING), dp(8), dp(CARD_PADDING), dp(10));
+        panel.setBackground(new CopperPanel(getDark()));
+        panel.setPadding(dp(CARD_PADDING), dp(16), dp(CARD_PADDING), dp(20));
         return panel;
     }
 
@@ -745,6 +850,64 @@ public final class MainActivity extends Activity {
 
     private Drawable pixel(int fill, int edge, int low, int step, int depth) {
         return new PixelSurface(fill, edge, low, dp(step), dp(depth), Math.max(1, dp(1)));
+    }
+
+    /** Four-pixel grid, stepped bevel and copper corner rivets used by the shared paper panel. */
+    private final class CopperPanel extends Drawable {
+        private final PixelSurface outer, bevel, sheet;
+        private final Paint paint = new Paint();
+        private final boolean dark;
+
+        CopperPanel(boolean dark) {
+            this.dark = dark;
+            outer = (PixelSurface) pixel(dark ? 0xff7b381b : 0xffd77e2f,
+                    dark ? 0xff291315 : 0xff59260e, dark ? 0xff180e16 : 0xff68320f, 10, 4);
+            bevel = (PixelSurface) pixel(dark ? 0xffa55124 : 0xffffc255,
+                    dark ? 0xffd87434 : 0xffffedac, shadow, 8, 0);
+            sheet = (PixelSurface) pixel(rowSurface, dark ? 0xff582c25 : 0xffa45423, shadow, 6, 0);
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.width() < dp(24) || b.height() < dp(24)) return;
+            outer.setBounds(b);
+            outer.draw(canvas);
+            bevel.setBounds(b.left + dp(3), b.top + dp(3), b.right - dp(3), b.bottom - dp(7));
+            bevel.draw(canvas);
+            sheet.setBounds(b.left + dp(8), b.top + dp(8), b.right - dp(8), b.bottom - dp(12));
+            sheet.draw(canvas);
+            rivet(canvas, b.left + dp(5), b.top + dp(5));
+            rivet(canvas, b.right - dp(15), b.top + dp(5));
+            rivet(canvas, b.left + dp(5), b.bottom - dp(19));
+            rivet(canvas, b.right - dp(15), b.bottom - dp(19));
+        }
+
+        private void rivet(Canvas canvas, int x, int y) {
+            paint.setColor(dark ? 0xff562417 : 0xff8c3d19);
+            canvas.drawRect(x + dp(2), y, x + dp(8), y + dp(10), paint);
+            canvas.drawRect(x, y + dp(2), x + dp(10), y + dp(8), paint);
+            paint.setColor(dark ? 0xffdc8031 : 0xffe99b32);
+            canvas.drawRect(x + dp(2), y + dp(2), x + dp(8), y + dp(8), paint);
+            paint.setColor(dark ? 0xfff9b95b : 0xfffff0af);
+            canvas.drawRect(x + dp(2), y + dp(2), x + dp(5), y + dp(5), paint);
+        }
+
+        @Override public void setAlpha(int alpha) {
+            outer.setAlpha(alpha);
+            bevel.setAlpha(alpha);
+            sheet.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override public void setColorFilter(ColorFilter filter) {
+            outer.setColorFilter(filter);
+            bevel.setColorFilter(filter);
+            sheet.setColorFilter(filter);
+            paint.setColorFilter(filter);
+            invalidateSelf();
+        }
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     /** Stair-cut silhouette drawn at the device density; no scaled or blurred corners. */
