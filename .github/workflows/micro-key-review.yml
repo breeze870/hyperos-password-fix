@@ -74,8 +74,14 @@ jobs:
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
           mkdir -p "$ANDROID_AVD_HOME" "$RUNNER_TEMP/micro-key-smoke"
           sudo chmod a+rw /dev/kvm
-          sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          avdmanager create avd -n review -k 'system-images;android-35;google_apis;x86_64' --force <<< no
+          cmdline="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin"
+          if [[ ! -x "$cmdline/sdkmanager" ]]; then
+            tool="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+            test -n "$tool"
+            cmdline="$(dirname "$tool")"
+          fi
+          "$cmdline/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          "$cmdline/avdmanager" create avd -n review -k 'system-images;android-35;google_apis;x86_64' --force <<< no
           "$ANDROID_SDK_ROOT/emulator/emulator" -avd review -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/micro-key-smoke/emulator.log" 2>&1 &
           emu=$!
           trap 'kill "$emu" 2>/dev/null || true' EXIT
