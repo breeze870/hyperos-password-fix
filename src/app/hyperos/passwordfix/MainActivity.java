@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams titlePosition = new LinearLayout.LayoutParams(0, -2, 1);
         titlePosition.setMarginStart(dp(12));
         heading.addView(titleBlock, titlePosition);
-        TextView title = label("澎湃密码管理修复", 22, text, true);
+        TextView title = label(getString(R.string.app_name), 22, text, true);
         title.setAccessibilityHeading(true);
         add(titleBlock, title, 0);
         add(titleBlock, label("分别设置自动填充与通行密钥", 12, muted, false), 4);

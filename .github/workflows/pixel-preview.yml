@@ -5,6 +5,11 @@ on:
     branches: [pixel-redesign]
     paths:
       - '.github/workflows/pixel-preview.yml'
+      - 'AndroidManifest.xml'
+      - 'res/**'
+      - 'src/**'
+      - 'build.sh'
+      - 'release-rules.pro'
   workflow_dispatch:
 
 permissions:
@@ -20,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      APK_NAME: hyperos-password-fix-1.1.0-pixel.apk
+      APK_NAME: hyperos-password-fix-1.1.1-pixel.apk
 
     steps:
       - name: Check out source
@@ -75,7 +80,7 @@ jobs:
         with:
           name: hyperos-password-fix-preview
           path: |
-            ${{ runner.temp }}/hyperos-password-fix-1.1.0-pixel.apk
-            ${{ runner.temp }}/hyperos-password-fix-1.1.0-pixel.apk.sha256
+            ${{ runner.temp }}/hyperos-password-fix-1.1.1-pixel.apk
+            ${{ runner.temp }}/hyperos-password-fix-1.1.1-pixel.apk.sha256
           if-no-files-found: error
           retention-days: 14
