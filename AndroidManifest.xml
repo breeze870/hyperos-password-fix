@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.hyperos.passwordfix"
-    android:versionCode="15"
+    android:versionCode="10020000"
     android:versionName="1.2.0">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="35" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
@@ -17,7 +17,6 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:testOnly="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />
         <provider

@@ -92,8 +92,22 @@ fetch_verified \
   97dc45afefe3a1e421da42b8b6e9f90491477c45fc6178203e3a5e8a05ee8553 "$annotations"
 java_classpath="$java_classpath:$annotations"
 
+manifest="$project_dir/AndroidManifest.xml"
+if [[ -n "${PENGPAI_VERSION_NAME:-}" || -n "${PENGPAI_VERSION_CODE:-}" ]]; then
+  if [[ ! "${PENGPAI_VERSION_NAME:-}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ||
+        ! "${PENGPAI_VERSION_CODE:-}" =~ ^[1-9][0-9]{0,9}$ ||
+        "$PENGPAI_VERSION_CODE" -gt 2100000000 ]]; then
+    printf 'Invalid release version override.\n' >&2
+    exit 1
+  fi
+  sed -E -e 's/android:versionName="[^"]*"/android:versionName="'"$PENGPAI_VERSION_NAME"'"/' \
+    -e 's/android:versionCode="[^"]*"/android:versionCode="'"$PENGPAI_VERSION_CODE"'"/' \
+    "$manifest" > "$scratch_dir/AndroidManifest.xml"
+  manifest="$scratch_dir/AndroidManifest.xml"
+fi
+
 "$build_tools/aapt2" compile --dir "$project_dir/res" -o "$scratch_dir/resources.zip"
-"$build_tools/aapt2" link -I "$android_jar" --manifest "$project_dir/AndroidManifest.xml" \
+"$build_tools/aapt2" link -I "$android_jar" --manifest "$manifest" \
   --java "$scratch_dir/generated" --proguard "$scratch_dir/manifest-keep.pro" \
   -o "$scratch_dir/unsigned.apk" "$scratch_dir/resources.zip"
 
