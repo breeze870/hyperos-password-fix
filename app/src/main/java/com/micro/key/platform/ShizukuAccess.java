@@ -1,4 +1,6 @@
-package app.hyperos.passwordfix;
+package com.micro.key.platform;
+
+import com.micro.key.domain.ProviderRules;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -37,7 +39,7 @@ public final class ShizukuAccess implements AutoCloseable {
     private static final int READ = IBinder.FIRST_CALL_TRANSACTION;
     private static final int WRITE = READ + 1;
     private static final int DESTROY = 16777115; // Shizuku UserService lifecycle transaction.
-    private static final String DESCRIPTOR = "app.hyperos.passwordfix.ISecureProviderSettings";
+    private static final String DESCRIPTOR = "com.micro.key.ISecureProviderSettings";
     private static final String TAG = "CredentialShizuku";
     private static final int MAX_SETTING_BYTES = 16 * 1024;
 
@@ -151,7 +153,7 @@ public final class ShizukuAccess implements AutoCloseable {
                 disconnect();
                 setStatus(service.shouldShowRequestPermissionRationale()
                         ? Status.DENIED : Status.NOT_GRANTED);
-            } else if (Shizuku.checkRemotePermission(ProviderSettings.PERMISSION)
+            } else if (Shizuku.checkRemotePermission(ProviderRules.PERMISSION)
                     != PackageManager.PERMISSION_GRANTED) {
                 disconnect();
                 setStatus(Status.UNAVAILABLE);
@@ -214,11 +216,11 @@ public final class ShizukuAccess implements AutoCloseable {
         }
     }
 
-    String get(String key) {
+    public String get(String key) {
         return call(READ, key, null);
     }
 
-    void put(String key, String value) {
+    public void put(String key, String value) {
         IBinder server = connectedServer;
         boolean authorized;
         try {
@@ -350,7 +352,7 @@ public final class ShizukuAccess implements AutoCloseable {
         public SettingsService(Context context) {
             attachInterface(null, DESCRIPTOR);
             ownerUid = context.getApplicationInfo().uid;
-            user = Integer.toString(ProviderSettings.androidUserId(ownerUid));
+            user = Integer.toString(ProviderRules.androidUserId(ownerUid));
         }
 
         @Override
@@ -374,7 +376,7 @@ public final class ShizukuAccess implements AutoCloseable {
             String key = data.readString();
             String value = code == WRITE ? data.readString() : null;
             data.enforceNoDataAvail();
-            if (!ProviderSettings.isCredentialSetting(key)) {
+            if (!ProviderRules.isCredentialSetting(key)) {
                 throw new SecurityException("Unknown credential setting");
             }
 
@@ -382,8 +384,8 @@ public final class ShizukuAccess implements AutoCloseable {
             String result = null;
             try {
                 if (code == WRITE) {
-                    String enabled = ProviderSettings.ENABLED_KEY.equals(key) ? getSetting(key) : null;
-                    if (!ProviderSettings.isAllowedWrite(key, value, enabled)) {
+                    String enabled = ProviderRules.ENABLED_KEY.equals(key) ? getSetting(key) : null;
+                    if (!ProviderRules.isAllowedWrite(key, value, enabled)) {
                         throw new IllegalStateException("系统设置已变化，或所选服务不可用。请刷新后重试。");
                     }
                     runSettings("put", key, value);
@@ -411,7 +413,7 @@ public final class ShizukuAccess implements AutoCloseable {
 
         private static boolean isSettingValue(String key, String value) {
             if (value.isEmpty() || value.equals("null")) return true;
-            if (ProviderSettings.AUTOFILL_KEY.equals(key)) {
+            if (ProviderRules.AUTOFILL_KEY.equals(key)) {
                 return SYSTEM_CREDENTIAL_AUTOFILL.equals(value) || isFlattenedComponent(value);
             }
             for (String entry : value.split(":", -1)) {

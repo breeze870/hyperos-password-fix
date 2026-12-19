@@ -1,0 +1,16 @@
+<resources>
+    <color name="wei_paper">#FFEBBB</color>
+    <color name="wei_edge">#FFE0A2</color>
+    <color name="wei_text">#4F200F</color>
+    <color name="wei_mute">#795033</color>
+    <color name="wei_accent">#226411</color>
+    <color name="wei_rule">#D7954C</color>
+    <color name="wei_field">#FFF4D7</color>
+    <color name="wei_active">#E0F2B3</color>
+    <color name="wei_inset">#C78037</color>
+    <color name="wei_off">#A67B58</color>
+    <color name="wei_warn">#9D361F</color>
+    <color name="wei_dark_wood">#8C3D19</color>
+    <color name="wei_light_wood">#FFC255</color>
+    <color name="wei_highlight">#FFF0AF</color>
+</resources>

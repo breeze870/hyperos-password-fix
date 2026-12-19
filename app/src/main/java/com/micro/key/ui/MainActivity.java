@@ -1,4 +1,9 @@
-package app.hyperos.passwordfix;
+package com.micro.key.ui;
+
+import com.micro.key.R;
+import com.micro.key.data.ProviderSettings;
+import com.micro.key.domain.ProviderRules;
+import com.micro.key.platform.ShizukuAccess;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
@@ -39,9 +44,9 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import app.hyperos.passwordfix.ProviderSettings.Provider;
-import app.hyperos.passwordfix.ProviderSettings.Role;
-import app.hyperos.passwordfix.ProviderSettings.Snapshot;
+import com.micro.key.domain.ProviderRules.Provider;
+import com.micro.key.domain.ProviderRules.Role;
+import com.micro.key.domain.ProviderRules.Snapshot;
 
 public final class MainActivity extends Activity {
     private static final int CARD_RADIUS = 5;
@@ -50,23 +55,23 @@ public final class MainActivity extends Activity {
     private static final int CONTROL_RADIUS = 4;
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
-    private final Map<Role, Map<Provider, RadioButton>> options = new EnumMap<>(Role.class);
-    private final Map<Role, TextView> currentLabels = new EnumMap<>(Role.class);
-    private final Map<Provider, View> providerChoices = new EnumMap<>(Provider.class);
-    private final Map<Provider, TextView> missingLabels = new EnumMap<>(Provider.class);
+    final Map<Role, Map<Provider, RadioButton>> options = new EnumMap<>(Role.class);
+    final Map<Role, TextView> currentLabels = new EnumMap<>(Role.class);
+    final Map<Provider, View> providerChoices = new EnumMap<>(Provider.class);
+    final Map<Provider, TextView> missingLabels = new EnumMap<>(Provider.class);
     private ProviderSettings settings;
     private ShizukuAccess shizuku;
-    private Button shizukuButton, startServiceButton;
+    Button shizukuButton, startServiceButton;
     private TextView status;
-    private TextView permissionBadge;
-    private TextView serviceState;
-    private LinearLayout homePage, settingsPage;
+    TextView permissionBadge;
+    TextView serviceState;
+    LinearLayout homePage, settingsPage;
     private FrameLayout pageHost, homeLayer, settingsLayer;
     private ScrollView homeScroll, settingsScroll;
-    private boolean showingSettings, stackedChoices;
+    boolean showingSettings, stackedChoices;
     private int pageGeneration;
     private int restoredHomePosition = -1;
-    private LinearLayout summaryCard;
+    LinearLayout summaryCard;
     private TextView feedback;
     private final Runnable hideFeedback = () -> feedback.setVisibility(View.GONE);
     private Button refresh;
@@ -74,22 +79,22 @@ public final class MainActivity extends Activity {
     private boolean busy;
     private boolean refreshPending;
 
-    private int surface;
-    private int text;
-    private int muted;
+    int surface;
+    int text;
+    int muted;
     private int inactive;
     private int accent;
     private int selectedSurface;
     private int rowSurface;
     private int readOnlySurface;
-    private int divider;
-    private int shadow;
+    int divider;
+    int shadow;
     private int softAccent;
     private int successSurface;
     private int successText;
     private int warningSurface;
     private int gold;
-    private int error;
+    int error;
     private int ripple;
 
     @Override
@@ -137,11 +142,7 @@ public final class MainActivity extends Activity {
         state.putInt("settings_scroll", settingsScroll.getScrollY());
     }
 
-    @Override
-    public void onBackPressed() {
-        if (showingSettings) showPage(false, true);
-        else super.onBackPressed();
-    }
+    private final android.window.OnBackInvokedCallback backToHome = () -> showPage(false, true);
 
     @Override
     protected void onResume() {
@@ -212,13 +213,13 @@ public final class MainActivity extends Activity {
         homeHeader.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
         add(homePage, homeHeader, 0);
         summaryCard = vertical();
-        addProviderCards(homePage);
+        new ProviderTable(this).attach(homePage);
         add(homePage, summaryCard, 15);
         status = label("", 15, muted, false);
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(homePage, status, 14);
-        buildSettingsPage();
+        new PermissionsPage(this).attach();
 
         addFeedbackOverlay(root);
         setContentView(root);
@@ -298,6 +299,12 @@ public final class MainActivity extends Activity {
         if (settingsVisible == showingSettings) return;
         final int sequence = ++pageGeneration;
         showingSettings = settingsVisible;
+        if (settingsVisible) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backToHome);
+        } else {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backToHome);
+        }
 
         FrameLayout from = settingsVisible ? homeLayer : settingsLayer;
         FrameLayout to = settingsVisible ? settingsLayer : homeLayer;
@@ -333,7 +340,7 @@ public final class MainActivity extends Activity {
         }).start();
     }
 
-    private void line(LinearLayout parent, int top) {
+    void line(LinearLayout parent, int top) {
         View rule = new View(this);
         rule.setBackgroundColor(divider);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(2));
@@ -341,14 +348,14 @@ public final class MainActivity extends Activity {
         parent.addView(rule, params);
     }
 
-    private void leadingIcon(TextView view, int resource) {
+    void leadingIcon(TextView view, int resource) {
         Drawable icon = getDrawable(resource).mutate();
         icon.setTint(view.getCurrentTextColor());
         view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
         view.setCompoundDrawablePadding(dp(9));
     }
 
-    private void permissionIcon(LinearLayout row, int resource) {
+    void permissionIcon(LinearLayout row, int resource) {
         if (stackedChoices) return;
         ImageView image = new ImageView(this);
         image.setImageResource(resource);
@@ -361,76 +368,7 @@ public final class MainActivity extends Activity {
         row.addView(image, position);
     }
 
-    private void buildSettingsPage() {
-        LinearLayout headingRow = new LinearLayout(this);
-        headingRow.setGravity(Gravity.CENTER_VERTICAL);
-        headingRow.addView(settingsHeadingRule(), new LinearLayout.LayoutParams(0, dp(2), 1));
-        TextView heading = label("权限设置", 23, text, true);
-        heading.setAccessibilityHeading(true);
-        heading.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams location = new LinearLayout.LayoutParams(-2, -2);
-        location.setMarginStart(dp(12));
-        location.setMarginEnd(dp(12));
-        headingRow.addView(heading, location);
-        headingRow.addView(settingsHeadingRule(), new LinearLayout.LayoutParams(0, dp(2), 1));
-        add(settingsPage, headingRow, 4);
-        line(settingsPage, 8);
-        LinearLayout service = new LinearLayout(this);
-        service.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        service.setGravity(Gravity.CENTER_VERTICAL);
-        permissionIcon(service, R.drawable.pixel_shield);
-        LinearLayout serviceText = vertical();
-        add(serviceText, label("Shizuku 服务", 18, text, true), 0);
-        add(serviceText, label("用于切换系统凭据服务", 15, muted, false), 3);
-        service.addView(serviceText, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1));
-        serviceState = label("", 13, muted, true);
-        serviceState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(serviceText, serviceState, 2);
-        startServiceButton = actionButton("去启动", true);
-        startServiceButton.setOnClickListener(v -> requestShizuku());
-        if (stackedChoices) add(service, startServiceButton, 6);
-        else service.addView(startServiceButton, new LinearLayout.LayoutParams(-2, -2));
-        add(settingsPage, service, 14);
-        line(settingsPage, 14);
-
-        LinearLayout authorization = new LinearLayout(this);
-        authorization.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        authorization.setGravity(Gravity.CENTER_VERTICAL);
-        permissionIcon(authorization, R.drawable.pixel_lock);
-        LinearLayout authorizationText = vertical();
-        add(authorizationText, label("应用授权", 18, text, true), 0);
-        permissionBadge = label("", 15, error, true);
-        permissionBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(authorizationText, permissionBadge, 4);
-        authorization.addView(authorizationText, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                : new LinearLayout.LayoutParams(0, -2, 1));
-        shizukuButton = actionButton("去授权", true);
-        shizukuButton.setOnClickListener(view -> requestShizuku());
-        if (stackedChoices) add(authorization, shizukuButton, 6);
-        else {
-            LinearLayout.LayoutParams action = new LinearLayout.LayoutParams(-2, -2);
-            action.setMarginStart(dp(8));
-            authorization.addView(shizukuButton, action);
-        }
-        add(settingsPage, authorization, 16);
-        line(settingsPage, 16);
-
-        TextView note = label("切换说明", 18, text, true);
-        leadingIcon(note, R.drawable.pixel_key);
-        add(settingsPage, note, 16);
-        add(settingsPage, label("只切换系统首选服务，不读取密码内容。", 15, muted, false), 10);
-        add(settingsPage, label("已有密码和通行密钥仍保存在原管理器中。", 15, muted, false), 6);
-    }
-
-    private View settingsHeadingRule() {
-        View rule = new View(this);
-        rule.setBackgroundColor(divider);
-        rule.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return rule;
-    }
-
-    private Button actionButton(String text, boolean primary) {
+    Button actionButton(String text, boolean primary) {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
         button.setText(text);
         button.setAllCaps(false);
@@ -462,7 +400,7 @@ public final class MainActivity extends Activity {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    private LinearLayout vertical() {
+    LinearLayout vertical() {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         return column;
@@ -475,7 +413,7 @@ public final class MainActivity extends Activity {
         return panel;
     }
 
-    private void requestShizuku() {
+    void requestShizuku() {
         if (shizuku.status() == ShizukuAccess.Status.NOT_RUNNING) {
             Intent manager = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
             if (manager == null) {
@@ -531,118 +469,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void addProviderCards(LinearLayout screen) {
-        summaryCard.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        summaryCard.setGravity(Gravity.CENTER_VERTICAL);
-        summaryCard.setBackground(pixel(surface, divider, shadow, 6, 0));
-        summaryCard.setPadding(dp(8), dp(8), dp(8), dp(8));
-        summaryCard.setMinimumHeight(dp(50));
-        for (Role role : Role.values()) {
-            options.put(role, new EnumMap<>(Provider.class));
-            if (role == Role.PASSKEY && !stackedChoices) {
-                View split = new View(this);
-                split.setBackgroundColor(divider);
-                LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(dp(1), dp(26));
-                gap.setMargins(dp(8), 0, dp(8), 0);
-                summaryCard.addView(split, gap);
-            }
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            String name = role == Role.AUTOFILL ? "填充" : "密钥";
-            row.addView(label(name, 15, muted, true), new LinearLayout.LayoutParams(-2, -2));
-            TextView current = label("读取中…", 16, text, true);
-            current.setGravity(Gravity.CENTER);
-            current.setPadding(dp(4), 0, 0, 0);
-            row.addView(current, new LinearLayout.LayoutParams(0, -2, 1));
-            currentLabels.put(role, current);
-            summaryCard.addView(row, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                    : new LinearLayout.LayoutParams(0, -2, 1));
-        }
-
-        if (!stackedChoices) {
-            LinearLayout tableHead = new LinearLayout(this);
-            tableHead.setGravity(Gravity.CENTER_VERTICAL);
-            tableHead.addView(label("服务提供方", 15, muted, true),
-                    new LinearLayout.LayoutParams(0, -2, 2));
-            for (Role role : Role.values()) {
-                TextView column = label(roleTitle(role), 15, text, true);
-                column.setGravity(Gravity.CENTER);
-                tableHead.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
-            }
-            add(screen, tableHead, 8);
-        }
-        for (Provider provider : Provider.values()) {
-            line(screen, 7);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBaselineAligned(false);
-            LinearLayout titleArea = new LinearLayout(this);
-            titleArea.setGravity(Gravity.CENTER_VERTICAL);
-            ImageView marker = new ImageView(this);
-            marker.setImageResource(switch (provider) {
-                case BITWARDEN -> R.drawable.bitwarden;
-                case GOOGLE -> R.drawable.google;
-                case XIAOMI -> R.drawable.xiaomi;
-            });
-            marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            titleArea.addView(marker, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            LinearLayout info = vertical();
-            TextView title = label(provider == Provider.GOOGLE ? "Google" : provider.label(),
-                    provider == Provider.XIAOMI ? 16 : 18, text, true);
-            title.setAccessibilityHeading(true);
-            add(info, title, 0);
-            if (provider == Provider.GOOGLE) add(info, label("密码管理工具", 14, muted, false), 0);
-            TextView missing = label("未安装", 15, muted, false);
-            missing.setGravity(Gravity.CENTER);
-            missing.setVisibility(View.GONE);
-            missingLabels.put(provider, missing);
-            LinearLayout.LayoutParams namePosition = new LinearLayout.LayoutParams(0, -2, 1);
-            namePosition.setMarginStart(dp(5));
-            titleArea.addView(info, namePosition);
-            row.addView(titleArea, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                    : new LinearLayout.LayoutParams(0, -2, 2));
-
-            LinearLayout cells = new LinearLayout(this);
-            cells.setBaselineAligned(false);
-            cells.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            providerChoices.put(provider, cells);
-            for (Role role : Role.values()) {
-                RadioButton choice = new RadioButton(this) {
-                    @Override
-                    public void toggle() {
-                        // Only a verified system value changes the checked state.
-                    }
-                };
-                choice.setEnabled(false);
-                choice.setGravity(Gravity.CENTER_VERTICAL);
-                choice.setTextSize(12);
-                choice.setText(stackedChoices ? roleTitle(role) : "");
-                styleChoice(choice, false, false);
-                choice.setOnClickListener(view -> update(role, provider));
-                options.get(role).put(provider, choice);
-                LinearLayout.LayoutParams cell = stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                        : new LinearLayout.LayoutParams(0, -2, 1);
-                if (stackedChoices) cell.topMargin = dp(5);
-                FrameLayout choiceFrame = new FrameLayout(this);
-                choiceFrame.addView(choice, new FrameLayout.LayoutParams(-1, -2));
-                cells.addView(choiceFrame, cell);
-            }
-            row.addView(cells, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                    : new LinearLayout.LayoutParams(0, -2, 2));
-            row.addView(missing, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
-                    : new LinearLayout.LayoutParams(0, -2, 2));
-            row.setMinimumHeight(dp(49));
-            add(screen, row, 4);
-        }
-        line(screen, 7);
-    }
-
-    private static String roleTitle(Role role) {
+    static String roleTitle(Role role) {
         return role == Role.AUTOFILL ? "自动填充" : "通行密钥";
     }
 
-    private void update(Role role, Provider provider) {
+    void update(Role role, Provider provider) {
         if (busy) {
             if (role == null) refreshPending = true;
             return;
@@ -737,7 +568,7 @@ public final class MainActivity extends Activity {
             Provider provider = entry.getKey();
             RadioButton button = entry.getValue();
             String component = available.get(provider);
-            boolean checked = ProviderSettings.sameComponent(current, component);
+            boolean checked = ProviderRules.sameComponent(current, component);
             boolean ready = checked && isActive(role, state, component);
             anyChecked |= ready;
             needsEnable |= checked && !ready;
@@ -763,7 +594,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void styleChoice(RadioButton button, boolean enabled, boolean pending) {
+    void styleChoice(RadioButton button, boolean enabled, boolean pending) {
         boolean checked = button.isChecked();
         int fill = pending ? softAccent : stackedChoices ? (checked ? selectedSurface : softAccent) : rowSurface;
         int color = pending ? accent : checked ? successText : enabled ? text : inactive;
@@ -821,18 +652,18 @@ public final class MainActivity extends Activity {
     }
 
     private static boolean isActive(Role role, Snapshot state, String component) {
-        if (!ProviderSettings.sameComponent(state.current(role), component)) return false;
+        if (!ProviderRules.sameComponent(state.current(role), component)) return false;
         if (role == Role.AUTOFILL) return true;
         if (state.enabled() == null) return false;
         for (String entry : state.enabled().split(":")) {
-            if (ProviderSettings.sameComponent(entry, component)) return true;
+            if (ProviderRules.sameComponent(entry, component)) return true;
         }
         return false;
     }
 
     private static String friendlyCurrent(String value) {
         return value != null && value.contains(":") ? "系统设置了多个首选服务"
-                : ProviderSettings.providerLabel(value);
+                : ProviderRules.providerLabel(value);
     }
 
     private void setStatus(String message, boolean isError) {
@@ -877,7 +708,7 @@ public final class MainActivity extends Activity {
         feedback.postDelayed(hideFeedback, duration);
     }
 
-    private TextView label(String value, int size, int color, boolean emphasis) {
+    TextView label(String value, int size, int color, boolean emphasis) {
         TextView label = new TextView(this);
         label.setText(value);
         label.setTextSize(size);
@@ -888,13 +719,13 @@ public final class MainActivity extends Activity {
         return label;
     }
 
-    private void add(LinearLayout parent, View child, int top) {
+    void add(LinearLayout parent, View child, int top) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.topMargin = dp(top);
         parent.addView(child, params);
     }
 
-    private Drawable pixel(int fill, int edge, int low, int step, int depth) {
+    Drawable pixel(int fill, int edge, int low, int step, int depth) {
         return new PixelSurface(fill, edge, low, dp(step), dp(depth), Math.max(1, dp(1)));
     }
 
@@ -1005,7 +836,7 @@ public final class MainActivity extends Activity {
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
-    private int dp(int size) {
+    int dp(int size) {
         return Math.round(size * getResources().getDisplayMetrics().density);
     }
 }
