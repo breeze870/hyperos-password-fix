@@ -15,7 +15,6 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
@@ -46,7 +45,7 @@ import app.hyperos.passwordfix.ProviderSettings.Snapshot;
 
 public final class MainActivity extends Activity {
     private static final int CARD_RADIUS = 5;
-    private static final int CARD_PADDING = 20;
+    private static final int CARD_PADDING = 25;
     private static final int PAGE_PUSH_MS = 220;
     private static final int CONTROL_RADIUS = 4;
 
@@ -57,7 +56,7 @@ public final class MainActivity extends Activity {
     private final Map<Provider, TextView> missingLabels = new EnumMap<>(Provider.class);
     private ProviderSettings settings;
     private ShizukuAccess shizuku;
-    private Button shizukuButton;
+    private Button shizukuButton, startServiceButton;
     private TextView status;
     private TextView permissionBadge;
     private TextView serviceState;
@@ -191,7 +190,7 @@ public final class MainActivity extends Activity {
         });
 
         addHeader(homeScreen, dark, false, shortWindow, heroHeight);
-        addHeader(settingsScreen, dark, true, shortWindow, 108);
+        addHeader(settingsScreen, dark, true, shortWindow, heroHeight);
         homePage = panel();
         settingsPage = panel();
         add(homeScreen, homePage, 0);
@@ -200,9 +199,11 @@ public final class MainActivity extends Activity {
         LinearLayout homeHeader = new LinearLayout(this);
         homeHeader.setGravity(Gravity.CENTER_VERTICAL);
         TextView homeTitle = label("首选服务", 23, text, true);
+        leadingIcon(homeTitle, R.drawable.pixel_key);
         homeTitle.setAccessibilityHeading(true);
         homeHeader.addView(homeTitle, new LinearLayout.LayoutParams(0, -2, 1));
         refresh = actionButton("刷新", true);
+        leadingIcon(refresh, R.drawable.pixel_refresh);
         refresh.setOnClickListener(view -> {
             shizuku.refresh();
             renderPermissions();
@@ -212,14 +213,11 @@ public final class MainActivity extends Activity {
         add(homePage, homeHeader, 0);
         summaryCard = vertical();
         addProviderCards(homePage);
-        TextView currentHeading = label("当前系统设置", 12, muted, true);
-        currentHeading.setAccessibilityHeading(true);
-        add(homePage, currentHeading, 8);
-        add(homePage, summaryCard, 4);
-        status = label("", 13, muted, false);
+        add(homePage, summaryCard, 15);
+        status = label("", 15, muted, false);
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        add(homePage, status, 8);
+        add(homePage, status, 14);
         buildSettingsPage();
 
         addFeedbackOverlay(root);
@@ -239,10 +237,10 @@ public final class MainActivity extends Activity {
     private FrameLayout addPage(LinearLayout content, boolean dark, boolean isSettings, String paneTitle) {
         FrameLayout layer = new FrameLayout(this);
         ImageView backdrop = new ImageView(this);
-        backdrop.setImageResource(isSettings
-                ? (dark ? R.drawable.mine_settings_night : R.drawable.mine_settings_day)
-                : (dark ? R.drawable.mine_night : R.drawable.mine_day));
-        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdrop.setImageResource(dark ? R.drawable.mine_night : R.drawable.mine_day);
+        var window = getWindowManager().getCurrentWindowMetrics().getBounds();
+        backdrop.setScaleType(window.height() > window.width() * 1.5f
+                ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.CENTER_CROP);
         if (isSettings) {
             backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         } else {
@@ -266,19 +264,7 @@ public final class MainActivity extends Activity {
                             boolean shortWindow, int heroHeight) {
         FrameLayout header = new FrameLayout(this);
         screen.addView(header, new LinearLayout.LayoutParams(-1, dp(heroHeight)));
-        if (isSettings) {
-            ImageView sign = new ImageView(this);
-            sign.setImageResource(dark ? R.drawable.settings_title_night : R.drawable.settings_title_day);
-            sign.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            sign.setContentDescription("设置");
-            sign.setAccessibilityHeading(true);
-            int available = Math.round(getWindowManager().getCurrentWindowMetrics().getBounds().width()
-                    / getResources().getDisplayMetrics().density);
-            int width = Math.min(184, Math.max(98, available - 156));
-            FrameLayout.LayoutParams titlePosition = new FrameLayout.LayoutParams(dp(width), dp(94),
-                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            header.addView(sign, titlePosition);
-        } else if (shortWindow) {
+        if (shortWindow) {
             TextView title = label(getString(R.string.app_name), 24, text, true);
             title.setAccessibilityHeading(true);
             title.setGravity(Gravity.CENTER);
@@ -355,6 +341,26 @@ public final class MainActivity extends Activity {
         parent.addView(rule, params);
     }
 
+    private void leadingIcon(TextView view, int resource) {
+        Drawable icon = getDrawable(resource).mutate();
+        icon.setTint(view.getCurrentTextColor());
+        view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
+        view.setCompoundDrawablePadding(dp(9));
+    }
+
+    private void permissionIcon(LinearLayout row, int resource) {
+        if (stackedChoices) return;
+        ImageView image = new ImageView(this);
+        image.setImageResource(resource);
+        image.setColorFilter(text);
+        image.setBackground(pixel(softAccent, divider, shadow, 6, 1));
+        image.setPadding(dp(9), dp(9), dp(9), dp(9));
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(dp(42), dp(42));
+        position.setMarginEnd(dp(12));
+        row.addView(image, position);
+    }
+
     private void buildSettingsPage() {
         LinearLayout headingRow = new LinearLayout(this);
         headingRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -372,24 +378,29 @@ public final class MainActivity extends Activity {
         LinearLayout service = new LinearLayout(this);
         service.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         service.setGravity(Gravity.CENTER_VERTICAL);
+        permissionIcon(service, R.drawable.pixel_shield);
         LinearLayout serviceText = vertical();
-        add(serviceText, label("Shizuku 服务", 16, text, true), 0);
-        add(serviceText, label("用于切换系统凭据服务", 13, muted, false), 3);
+        add(serviceText, label("Shizuku 服务", 18, text, true), 0);
+        add(serviceText, label("用于切换系统凭据服务", 15, muted, false), 3);
         service.addView(serviceText, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
                 : new LinearLayout.LayoutParams(0, -2, 1));
         serviceState = label("", 13, muted, true);
         serviceState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        if (stackedChoices) add(service, serviceState, 3);
-        else service.addView(serviceState, new LinearLayout.LayoutParams(-2, -2));
-        add(settingsPage, service, 11);
-        line(settingsPage, 11);
+        add(serviceText, serviceState, 2);
+        startServiceButton = actionButton("去启动", true);
+        startServiceButton.setOnClickListener(v -> requestShizuku());
+        if (stackedChoices) add(service, startServiceButton, 6);
+        else service.addView(startServiceButton, new LinearLayout.LayoutParams(-2, -2));
+        add(settingsPage, service, 14);
+        line(settingsPage, 14);
 
         LinearLayout authorization = new LinearLayout(this);
         authorization.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         authorization.setGravity(Gravity.CENTER_VERTICAL);
+        permissionIcon(authorization, R.drawable.pixel_lock);
         LinearLayout authorizationText = vertical();
-        add(authorizationText, label("应用授权", 16, text, true), 0);
-        permissionBadge = label("", 13, error, true);
+        add(authorizationText, label("应用授权", 18, text, true), 0);
+        permissionBadge = label("", 15, error, true);
         permissionBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         add(authorizationText, permissionBadge, 4);
         authorization.addView(authorizationText, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
@@ -402,11 +413,14 @@ public final class MainActivity extends Activity {
             action.setMarginStart(dp(8));
             authorization.addView(shizukuButton, action);
         }
-        add(settingsPage, authorization, 10);
-        line(settingsPage, 10);
+        add(settingsPage, authorization, 16);
+        line(settingsPage, 16);
 
-        add(settingsPage, label("切换说明", 16, text, true), 10);
-        add(settingsPage, label("切换仅影响首选服务。应用不读取密码内容；已有密码和通行密钥仍保存在原管理器。", 13, muted, false), 5);
+        TextView note = label("切换说明", 18, text, true);
+        leadingIcon(note, R.drawable.pixel_key);
+        add(settingsPage, note, 16);
+        add(settingsPage, label("只切换系统首选服务，不读取密码内容。", 15, muted, false), 10);
+        add(settingsPage, label("已有密码和通行密钥仍保存在原管理器中。", 15, muted, false), 6);
     }
 
     private View settingsHeadingRule() {
@@ -420,10 +434,10 @@ public final class MainActivity extends Activity {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
         button.setText(text);
         button.setAllCaps(false);
-        button.setTextSize(13);
+        button.setTextSize(16);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         int disabled = -android.R.attr.state_enabled;
-        int primaryFill = getDark() ? 0xff884017 : 0xffffaa50;
+        int primaryFill = getDark() ? 0xff9c441b : 0xfff18e2f;
         button.setTextColor(new ColorStateList(new int[][] { { disabled }, {} },
                 new int[] { inactive, primary && !getDark() ? 0xff532509 : this.text }));
         StateListDrawable states = new StateListDrawable();
@@ -433,13 +447,13 @@ public final class MainActivity extends Activity {
         states.addState(new int[] { android.R.attr.state_focused },
                 pixel(primary ? primaryFill : softAccent, gold, shadow, CONTROL_RADIUS, 2));
         states.addState(new int[0],
-                pixel(primary ? primaryFill : softAccent, divider, shadow, CONTROL_RADIUS, 3));
+                pixel(primary ? primaryFill : softAccent, shadow, getDark() ? 0xff230f11 : 0xff4c1b0c, 6, 4));
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(ripple), states, null));
         button.setPadding(dp(8), dp(6), dp(8), dp(8));
         button.setMinHeight(dp(48));
         button.setMinimumHeight(dp(48));
-        button.setMinWidth(dp(48));
-        button.setMinimumWidth(dp(48));
+        button.setMinWidth(dp(88));
+        button.setMinimumWidth(dp(88));
         return button;
     }
 
@@ -500,14 +514,12 @@ public final class MainActivity extends Activity {
             default -> "运行中";
         });
         serviceState.setTextColor(ready ? successText : muted);
-        shizukuButton.setText(ready ? "授权已就绪" : state == ShizukuAccess.Status.NOT_RUNNING ? "去启动" : "去授权");
-        shizukuButton.setContentDescription(ready ? "Shizuku 已授权" : "Shizuku 授权");
-        permissionBadge.setText(ready ? "已授权" : "未授权 · 只读");
+        boolean stopped = state == ShizukuAccess.Status.NOT_RUNNING;
+        startServiceButton.setVisibility(stopped ? View.VISIBLE : View.GONE);
+        shizukuButton.setVisibility(ready ? View.GONE : View.VISIBLE);
+        permissionBadge.setText(ready ? "✓ 已授权，可切换首选服务" : "未授权 · 只读");
         permissionBadge.setTextColor(ready ? successText : error);
-        permissionBadge.setBackground(pixel(ready ? successSurface : warningSurface,
-                divider, shadow, CONTROL_RADIUS, 0));
-        permissionBadge.setPadding(dp(7), dp(4), dp(7), dp(4));
-        shizukuButton.setEnabled(!ready && state != ShizukuAccess.Status.REQUESTING
+        shizukuButton.setEnabled(!ready && !stopped && state != ShizukuAccess.Status.REQUESTING
                 && state != ShizukuAccess.Status.CONNECTING);
     }
 
@@ -520,28 +532,40 @@ public final class MainActivity extends Activity {
     }
 
     private void addProviderCards(LinearLayout screen) {
+        summaryCard.setOrientation(stackedChoices ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        summaryCard.setGravity(Gravity.CENTER_VERTICAL);
+        summaryCard.setBackground(pixel(surface, divider, shadow, 6, 0));
+        summaryCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+        summaryCard.setMinimumHeight(dp(50));
         for (Role role : Role.values()) {
             options.put(role, new EnumMap<>(Provider.class));
+            if (role == Role.PASSKEY && !stackedChoices) {
+                View split = new View(this);
+                split.setBackgroundColor(divider);
+                LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(dp(1), dp(26));
+                gap.setMargins(dp(8), 0, dp(8), 0);
+                summaryCard.addView(split, gap);
+            }
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView roleLabel = label(roleTitle(role), 12, muted, false);
-            row.addView(roleLabel, new LinearLayout.LayoutParams(-2, -2));
-            TextView current = label("读取中…", 12, text, true);
-            current.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams valuePosition = new LinearLayout.LayoutParams(0, -2, 1);
-            valuePosition.setMarginStart(dp(8));
-            row.addView(current, valuePosition);
+            String name = role == Role.AUTOFILL ? "填充" : "密钥";
+            row.addView(label(name, 15, muted, true), new LinearLayout.LayoutParams(-2, -2));
+            TextView current = label("读取中…", 16, text, true);
+            current.setGravity(Gravity.CENTER);
+            current.setPadding(dp(4), 0, 0, 0);
+            row.addView(current, new LinearLayout.LayoutParams(0, -2, 1));
             currentLabels.put(role, current);
-            add(summaryCard, row, role == Role.PASSKEY ? 4 : 0);
+            summaryCard.addView(row, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 1));
         }
 
         if (!stackedChoices) {
             LinearLayout tableHead = new LinearLayout(this);
             tableHead.setGravity(Gravity.CENTER_VERTICAL);
-            tableHead.addView(label("服务提供方", 12, muted, true),
+            tableHead.addView(label("服务提供方", 15, muted, true),
                     new LinearLayout.LayoutParams(0, -2, 2));
             for (Role role : Role.values()) {
-                TextView column = label(roleTitle(role), 12, text, true);
+                TextView column = label(roleTitle(role), 15, text, true);
                 column.setGravity(Gravity.CENTER);
                 tableHead.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
             }
@@ -555,23 +579,23 @@ public final class MainActivity extends Activity {
             row.setBaselineAligned(false);
             LinearLayout titleArea = new LinearLayout(this);
             titleArea.setGravity(Gravity.CENTER_VERTICAL);
-            var initial = switch (provider) {
-                case BITWARDEN -> "B";
-                case GOOGLE -> "G";
-                case XIAOMI -> "小";
-            };
-            TextView marker = label(initial, 12, text, true);
-            marker.setGravity(Gravity.CENTER);
+            ImageView marker = new ImageView(this);
+            marker.setImageResource(switch (provider) {
+                case BITWARDEN -> R.drawable.bitwarden;
+                case GOOGLE -> R.drawable.google;
+                case XIAOMI -> R.drawable.xiaomi;
+            });
             marker.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            marker.setBackground(pixel(softAccent, divider, shadow, CONTROL_RADIUS, 1));
-            titleArea.addView(marker, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            titleArea.addView(marker, new LinearLayout.LayoutParams(dp(26), dp(26)));
             LinearLayout info = vertical();
-            TextView title = label(provider.label(), 13, text, true);
+            TextView title = label(provider == Provider.GOOGLE ? "Google" : provider.label(),
+                    provider == Provider.XIAOMI ? 16 : 18, text, true);
             title.setAccessibilityHeading(true);
             add(info, title, 0);
-            TextView missing = label("未安装", 12, muted, false);
+            if (provider == Provider.GOOGLE) add(info, label("密码管理工具", 14, muted, false), 0);
+            TextView missing = label("未安装", 15, muted, false);
+            missing.setGravity(Gravity.CENTER);
             missing.setVisibility(View.GONE);
-            add(info, missing, 2);
             missingLabels.put(provider, missing);
             LinearLayout.LayoutParams namePosition = new LinearLayout.LayoutParams(0, -2, 1);
             namePosition.setMarginStart(dp(5));
@@ -606,7 +630,10 @@ public final class MainActivity extends Activity {
             }
             row.addView(cells, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
                     : new LinearLayout.LayoutParams(0, -2, 2));
-            add(screen, row, 6);
+            row.addView(missing, stackedChoices ? new LinearLayout.LayoutParams(-1, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 2));
+            row.setMinimumHeight(dp(49));
+            add(screen, row, 4);
         }
         line(screen, 7);
     }
@@ -660,7 +687,7 @@ public final class MainActivity extends Activity {
                     renderRole(Role.AUTOFILL, state, autofill, installed, canWrite);
                     renderRole(Role.PASSKEY, state, passkeys, installed, canWrite);
                     renderProviderAvailability(installed);
-                    setStatus(canWrite ? "点选即保存" : "通过 Shizuku 授权后可切换服务", false);
+                    setStatus(canWrite ? "每列单选，点选即保存" : "只读 · 请在右上角设置中授权", !canWrite);
                     if (role != null) {
                         String selected = (role == Role.AUTOFILL ? autofill : passkeys).get(provider);
                         if (saveFailed) {
@@ -682,7 +709,8 @@ public final class MainActivity extends Activity {
                     for (Role item : Role.values()) {
                         renderRole(item, null, Map.of(), Map.of(), false);
                     }
-                    setStatus("无法读取系统设置。 " + exception.getMessage(), true);
+                    setStatus(settings.hasWritePermission() ? "未能读取系统设置，请刷新后重试"
+                            : "系统限制读取，请在右上角设置中授权", true);
                     if (role != null) {
                         showFeedback(saveFailed ? result : "本次切换结果未能确认，请刷新后查看。");
                     }
@@ -726,7 +754,13 @@ public final class MainActivity extends Activity {
         TextView extra = currentLabels.get(role);
         String currentName = state == null ? "未能读取" : friendlyCurrent(current);
         if (!anyChecked && needsEnable) currentName += "（尚未启用）";
-        extra.setText(currentName);
+        extra.setTextColor(anyChecked ? successText : muted);
+        extra.setContentDescription(roleTitle(role) + "，" + currentName);
+        extra.setText(switch (currentName) {
+            case "Google 密码管理工具" -> "Google";
+            case "小米密码管理器" -> "小米";
+            default -> currentName;
+        });
     }
 
     private void styleChoice(RadioButton button, boolean enabled, boolean pending) {
@@ -735,8 +769,14 @@ public final class MainActivity extends Activity {
         int color = pending ? accent : checked ? successText : enabled ? text : inactive;
         button.setTextColor(color);
         int icon = checked ? R.drawable.radio_selected : R.drawable.radio_unselected;
-        button.setButtonDrawable(new InsetDrawable(getDrawable(icon), dp(6), 0, dp(5), 0));
-        button.setButtonTintList(ColorStateList.valueOf(color));
+        boolean centered = !stackedChoices && button.getText().length() == 0;
+        button.setButtonDrawable((Drawable) null);
+        Drawable mark = getDrawable(icon).mutate();
+        mark.setAlpha(enabled ? 255 : 150);
+        // Center standalone marks in the touch target. In stacked rows keep them next to the label.
+        button.setGravity(centered ? Gravity.CENTER : Gravity.CENTER_VERTICAL | Gravity.START);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(centered ? null : mark, null, null, null);
+        button.setCompoundDrawablePadding(dp(6));
         Drawable shape = stackedChoices || pending ? pixel(fill, divider, shadow, CONTROL_RADIUS, 0)
                 : new android.graphics.drawable.ColorDrawable(fill);
         if (enabled) {
@@ -746,8 +786,14 @@ public final class MainActivity extends Activity {
             states.addState(new int[0], shape);
             shape = new RippleDrawable(ColorStateList.valueOf(ripple), states, null);
         }
+        if (centered) {
+            var layers = new android.graphics.drawable.LayerDrawable(new Drawable[]{shape, mark});
+            layers.setLayerGravity(1, Gravity.CENTER);
+            layers.setLayerSize(1, mark.getIntrinsicWidth(), mark.getIntrinsicHeight());
+            shape = layers;
+        }
         button.setBackground(shape);
-        int inset = !stackedChoices && button.getText().length() == 0 ? 16 : 4;
+        int inset = 4;
         button.setPadding(dp(inset), dp(5), dp(pending ? 24 : 4), dp(5));
         button.setMinHeight(dp(48));
         button.setMinimumHeight(dp(48));
@@ -790,7 +836,7 @@ public final class MainActivity extends Activity {
     }
 
     private void setStatus(String message, boolean isError) {
-        status.setTextColor(isError ? error : muted);
+        status.setTextColor(isError ? error : successText);
         status.setText(message);
         status.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
